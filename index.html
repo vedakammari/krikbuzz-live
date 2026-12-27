@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Krikbuzz Live Scoreboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; justify-content: center; padding: 30px 16px; }
+    .card { background: #1e293b; border-radius: 16px; max-width: 520px; width: 100%; padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .badge { background: #ef4444; color: #fff; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+    .score-box { background: #0f172a; border-radius: 12px; padding: 20px; text-align: center; margin-bottom: 20px; }
+    .score { font-size: 48px; font-weight: 800; color: #38bdf8; }
+    .overs { font-size: 16px; color: #94a3b8; margin-top: 6px; }
+    .status { font-size: 13px; color: #22c55e; margin-top: 8px; }
+    h3 { font-size: 15px; margin-bottom: 10px; color: #cbd5e1; }
+    .feed { list-style: none; max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .feed li { background: #334155; padding: 10px 12px; border-radius: 8px; font-size: 14px; display: flex; justify-content: space-between; gap: 10px; }
+    .over-tag { color: #38bdf8; font-weight: 700; min-width: 40px; }
+    .run-tag { font-weight: 700; color: #facc15; }
+    .wicket-tag { font-weight: 700; color: #f87171; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <h2>IND vs AUS</h2>
+      <span class="badge">LIVE</span>
+    </div>
+
+    <div class="score-box">
+      <div class="score" id="score">0 / 0</div>
+      <div class="overs" id="overs">Overs: 0.0</div>
+      <div class="status" id="status">Connecting to live server...</div>
+    </div>
+
+    <h3>Live Ball-by-Ball Commentary</h3>
+    <ul class="feed" id="feed"></ul>
+  </div>
+
+  <script>
+    const API_URL = 'https://krikbuzz-live-qjgb.onrender.com';
+    const WS_URL = 'wss://krikbuzz-live-qjgb.onrender.com';
+    const MATCH_ID = 'ind-vs-aus-1';
+
+    async function getDemoToken() {
+      const creds = { email: 'demo@krikbuzz.live', password: 'password123', name: 'Demo Fan' };
+      let res = await fetch(`${API_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: creds.email, password: creds.password })
+      });
+
+      if (!res.ok) {
+        res = await fetch(`${API_URL}/api/auth/signup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(creds)
+        });
+      }
+      const data = await res.json();
+      return data.token;
+    }
+
+    async function startLive() {
+      const statusEl = document.getElementById('status');
+      try {
+        const matchRes = await fetch(`${API_URL}/api/matches/${MATCH_ID}`);
+        const match = await matchRes.json();
+        document.getElementById('score').textContent = `${match.score.runs} / ${match.score.wickets}`;
+        document.getElementById('overs').textContent = `Overs: ${match.score.overs}`;
+
+        const token = await getDemoToken();
+        const ws = new WebSocket(`${WS_URL}/ws/matches/${MATCH_ID}?token=${token}`);
+
+        ws.onopen = () => {
+          statusEl.textContent = 'Connected (Live updates every 3s)';
+          statusEl.style.color = '#22c55e';
+        };
+
+        ws.onmessage = (event) => {
+          const data = JSON.parse(event.data);
+          if (data.type === 'ball') {
+            document.getElementById('score').textContent = `${data.score.runs} / ${data.score.wickets}`;
+            document.getElementById('overs').textContent = `Overs: ${data.score.overs}`;
+
+            const li = document.createElement('li');
+            const tagClass = data.wicket ? 'wicket-tag' : 'run-tag';
+            const tagText = data.wicket ? 'W' : `${data.runs}R`;
+            li.innerHTML = `<span class="over-tag">${data.over}</span><span style="flex:1">${data.commentary}</span><span class="${tagClass}">${tagText}</span>`;
+            document.getElementById('feed').prepend(li);
+          }
+        };
+
+        ws.onclose = () => {
+          statusEl.textContent = 'Disconnected. Refresh to reconnect.';
+          statusEl.style.color = '#f87171';
+        };
+      } catch (err) {
+        statusEl.textContent = 'Error connecting. Backend might be waking up—refresh in 30s.';
+        statusEl.style.color = '#facc15';
+      }
+    }
+
+    startLive();
+  </script>
+</body>
+</html>
